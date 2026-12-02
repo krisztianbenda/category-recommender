@@ -42,7 +42,7 @@ To use it from another Mac, such as a MacBook, the recommender needs the hardene
 
 ### Removing the hardened setup
 
-If you installed the launchd/`catrec` setup described below, remove it before using local mode. Local mode needs ports 8080–8082 free.
+If you installed the launchd/`_catrec` setup described below, remove it before using local mode. Local mode needs ports 8080–8082 free.
 
 ```bash
 for u in service embeddings llm pf; do sudo launchctl bootout system /Library/LaunchDaemons/com.catrec.$u.plist; sudo rm -f /Library/LaunchDaemons/com.catrec.$u.plist; done
@@ -53,14 +53,14 @@ sudo sed -i '' '/anchor "catrec"/d' /etc/pf.conf && sudo rm -f /etc/pf.anchors/c
 ```
 
 ```bash
-sudo rm -rf /opt/catrec/service /var/log/catrec && sudo sysadminctl -deleteUser catrec
+sudo rm -rf /opt/catrec/service /opt/catrec/home /var/log/catrec && sudo dscl . -delete /Users/_catrec && sudo dscl . -delete /Groups/_catrec
 ```
 
-`-deleteUser` also deletes `/Users/catrec`, which holds the certificates, config and data. Keep `/opt/catrec/models`, because local mode uses it.
+`/opt/catrec/home` holds the certificates, the config and the data. Keep `/opt/catrec/models`, because local mode uses it.
 
 ## Hardened LAN setup (later)
 
-The rest of this guide covers a separate install for use from other devices on your network, for example the Mail app on your MacBook. It uses a non-admin `catrec` service user, device certificates (mTLS) and pf egress rules. You don't need it for local mode.
+The rest of this guide covers a separate install for use from other devices on your network, for example the Mail app on your MacBook. It runs as a hidden service account, `_catrec`, which has no password, cannot log in and never shows up in Users & Groups. It uses device certificates (mTLS) and pf egress rules. You don't need it for local mode.
 
 ## Layout on the Mac Mini
 
@@ -68,12 +68,12 @@ The rest of this guide covers a separate install for use from other devices on y
 |------|-------|--------------|
 | Service code | `/opt/catrec/service` | root, read-only |
 | Models | `/opt/catrec/models/*.gguf` | admin, 644 |
-| Config | `/Users/catrec/.catrec/config.yaml` | catrec, 600 |
-| PKI (CA, server, device certs) | `/Users/catrec/.catrec/pki/` | catrec, 600 for keys |
-| Data (SQLite + logs) | `/Users/catrec/Library/Application Support/catrec/` | catrec, 700 |
+| Config | `/opt/catrec/home/config.yaml` | _catrec, 600 |
+| PKI (CA, server, device certs) | `/opt/catrec/home/pki/` | _catrec, 600 for keys |
+| Data (SQLite + logs) | `/opt/catrec/home/data/` | _catrec, 700 |
 | launchd units | `/Library/LaunchDaemons/com.catrec.*.plist` | root |
 | Egress rules | `/etc/pf.anchors/catrec` (+ anchor lines in `/etc/pf.conf`) | root |
-| Process logs | `/var/log/catrec/` | catrec |
+| Process logs | `/var/log/catrec/` | _catrec |
 
 ## Install from scratch
 
@@ -89,20 +89,44 @@ Prerequisites: FileVault on (`fdesetup status`), Homebrew, `brew install llama.c
 
 2. **PKI**: use the Mac Mini's LAN address, and its Bonjour name (System Settings > General > Sharing, at the bottom: "Local hostname"), so other Macs can find it even when the address changes.
 
+   The address is on whichever interface reaches the router: `en1` on a Mac Mini on Wi-Fi, `en0` on Ethernet. This prints it either way:
+
    ```bash
-   sudo -u catrec scripts/pki/init-ca.sh 192.168.1.10 --dns krisz-mac-mini.local
+   ipconfig getifaddr "$(route -n get default | awk '/interface:/{print $2}')"
+   ```
+
+   Set your router to always give the Mac Mini this address (a DHCP reservation). The service listens on it (`server.bindAddress`) and the certificate names it.
+
+   The keys belong to the hidden service account `_catrec`. Create it and its folder `/opt/catrec/home` first. This step does only that, and starts nothing:
+
+   ```bash
+   sudo deploy/macos/setup.sh --account-only
+   ```
+
+   Then create the CA and the server certificate. Run with `sudo`, the script gives the files to `_catrec`:
+
+   ```bash
+   sudo scripts/pki/init-ca.sh 192.168.1.10 --dns krisz-mac-mini.local
    ```
 
    `--dns` can be given more than once. The server certificate always names `catrec.local` as well, and is valid for 825 days.
 
-   (Run `setup.sh` first if the `catrec` user does not exist yet, or run the PKI script as your admin user with `--dir` and then `chown -R catrec` the directory.)
+3. **Config**: copy the example to where the service reads it. Then fill in `server.bindAddress` (the address above) and `backup.ageRecipient`, and replace the example device with yours as you add them (see below). The TLS paths and `storage.dataDir` already point into `/opt/catrec/home`. The contract is in [`contracts/config.md`](../specs/001-local-llm-categorizer/contracts/config.md).
 
-3. **Config**: copy `deploy/config.example.yaml` to `/Users/catrec/.catrec/config.yaml`, fill in `server.bindAddress`, the TLS paths and `backup.ageRecipient`, then `chown catrec` it and `chmod 600` it. The contract is in [`contracts/config.md`](../specs/001-local-llm-categorizer/contracts/config.md).
+   ```bash
+   sudo install -o _catrec -g _catrec -m 600 deploy/config.example.yaml /opt/catrec/home/config.yaml
+   ```
+
+   ```bash
+   sudo -e /opt/catrec/home/config.yaml
+   ```
+
+   `sudo -e` opens a copy in your editor and writes it back when you quit, so the file stays `_catrec`'s with mode 600.
 
 4. **Install the services and egress rules**:
 
    ```bash
-   sudo deploy/macos/setup.sh --config /Users/catrec/.catrec/config.yaml
+   sudo deploy/macos/setup.sh
    ```
 
 5. **Add your devices** (see below), then open `https://<lan-ip>:8443/` on that device.
@@ -122,10 +146,16 @@ curl --cacert ca.crt --cert device.pem https://<lan-ip>:8443/v1/health
 **Add a device:**
 
 ```bash
-sudo -u catrec scripts/pki/new-device.sh krisz-phone
+sudo scripts/pki/new-device.sh krisz-phone
 ```
 
-Import the resulting `devices/krisz-phone.p12` on the device. For a browser, also install `ca.crt` as a trusted root, so it trusts the server. The Mail app doesn't need that: it trusts only `ca.crt`, and only for the recommender. Paste the printed lines into `access.devices` in the config. The change applies within a second, with no restart.
+It belongs to `_catrec`, so copy the resulting `.p12`, and `ca.crt`, to a folder of yours first:
+
+```bash
+sudo install -o "$USER" -m 600 /opt/catrec/home/pki/devices/krisz-phone.p12 /opt/catrec/home/pki/ca.crt ~/Desktop/
+```
+
+Import the `.p12` on the device, then delete the copy. For a browser, also install `ca.crt` as a trusted root, so it trusts the server. The Mail app doesn't need that: it trusts only `ca.crt`, and only for the recommender. Paste the printed lines into `access.devices` in the config (`sudo -e /opt/catrec/home/config.yaml`). The change applies within a second, with no restart.
 
 **Revoke a device:** delete its entry from `access.devices`. It is refused from the next request on. To retire the certificate completely, also delete `devices/<name>.crt`/`.p12`.
 
@@ -141,7 +171,7 @@ Keep `ca.key` offline (an encrypted USB stick) once your devices are issued. Bri
 **Renew the server certificate** before its 825 days are up, or when the Mac mini's address or name changes. With `ca.key` back in the PKI directory:
 
 ```bash
-sudo -u catrec scripts/pki/new-server-cert.sh 192.168.1.10 --dns krisz-mac-mini.local
+sudo scripts/pki/new-server-cert.sh 192.168.1.10 --dns krisz-mac-mini.local
 ```
 
 ```bash
@@ -165,7 +195,7 @@ It needs the hardened LAN setup above on the Mac mini. In LAN mode the model sta
    ```
 
 2. **Install the hardened LAN setup** ([Install from scratch](#install-from-scratch)), with `--dns` in the PKI step. Do the list below for the Mac mini's own Mail app first: installed for local mode, it would try to start local mode, whose ports the LAN setup now uses.
-3. **Restore the backup** into it, as in [Backup and restore](#backup-and-restore-fr-021). Everything you taught it belongs to the user `owner`, and so do your devices in `access.devices`, so it stays yours.
+3. **Restore the backup** into it, as in [Backup and restore](#backup-and-restore-fr-021), with `~/catrec-local.age` in place of the file on the backup disk. Add `--force`: the new install has already made an empty database. Everything you taught it belongs to the user `owner`, and so do your devices in `access.devices`, so it stays yours.
 4. **Energy**: in System Settings > Energy, turn on **Prevent automatic sleeping when the display is off** and **Wake for network access**, or:
 
    ```bash
@@ -179,11 +209,16 @@ It needs the hardened LAN setup above on the Mac mini. In LAN mode the model sta
 1. On the Mac mini, issue the Mac a device certificate:
 
    ```bash
-   sudo -u catrec scripts/pki/new-device.sh krisz-macbook
+   sudo scripts/pki/new-device.sh krisz-macbook
    ```
 
-2. On the Mac mini, paste the printed entry into `access.devices` in the config.
-3. Copy `devices/krisz-macbook.p12` and `ca.crt` (never `ca.key`) to the Mac, with AirDrop or a USB stick.
+2. On the Mac mini, paste the printed entry into `access.devices` in the config (`sudo -e /opt/catrec/home/config.yaml`).
+3. Copy `krisz-macbook.p12` and `ca.crt` (never `ca.key`) to the Mac. On the Mac mini they belong to `_catrec`, so first copy them to your Desktop, then send them with AirDrop or a USB stick and delete the copies:
+
+   ```bash
+   sudo install -o "$USER" -m 600 /opt/catrec/home/pki/devices/krisz-macbook.p12 /opt/catrec/home/pki/ca.crt ~/Desktop/
+   ```
+
 4. On the Mac, open the `.p12` in Finder and enter its password. It goes into the login keychain.
 5. On the Mac, install the Mail app for the Mac mini:
 
@@ -211,7 +246,7 @@ The installer copies `ca.crt` to `~/Library/Application Support/Category Recomme
 sudo pfctl -a catrec -vvsr
 ```
 
-The `block drop out` rules' packet counters should stay at 0. Anything above 0 means something owned by `catrec` tried to reach the outside, and pf dropped it. Investigate with `sudo tcpdump -n -e -ttt -i pflog0`.
+The `block drop out` rules' packet counters should stay at 0. Anything above 0 means something owned by `_catrec` tried to reach the outside, and pf dropped it. Investigate with `sudo tcpdump -n -e -ttt -i pflog0`.
 
 macOS updates sometimes rewrite `/etc/pf.conf`. After an OS update, check that it still contains the `anchor "catrec"` lines (re-run `setup.sh` if not).
 
@@ -229,8 +264,10 @@ If you change the **embedding** model, set `embeddings.model` and restart. All l
 **Backup** (the service may keep running; SQLite's online backup is consistent):
 
 ```bash
-sudo -u catrec env CATREC_CONFIG=/Users/catrec/.catrec/config.yaml node /opt/catrec/service/dist/src/cli/index.js backup /Volumes/BackupDisk/catrec-$(date +%F).age
+(cd / && sudo -u _catrec env CATREC_CONFIG=/opt/catrec/home/config.yaml /opt/homebrew/opt/node@24/bin/node /opt/catrec/service/dist/src/cli/index.js backup /Volumes/BackupDisk/catrec-$(date +%F).age)
 ```
+
+The command starts in `/` because `_catrec` cannot open a folder in your home, and the service looks at the current folder to make sure its data is not inside a repository.
 
 The file is encrypted to `backup.ageRecipient`. Keep the matching age identity (private key) somewhere else.
 
@@ -240,8 +277,20 @@ The file is encrypted to `backup.ageRecipient`. Keep the matching age identity (
 sudo launchctl bootout system /Library/LaunchDaemons/com.catrec.service.plist
 ```
 
+`_catrec` cannot read your home folder, so copy the backup and your age identity to it first:
+
 ```bash
-sudo -u catrec env CATREC_CONFIG=/Users/catrec/.catrec/config.yaml node /opt/catrec/service/dist/src/cli/index.js restore /Volumes/BackupDisk/catrec-2026-10-30.age --identity ~/age-identity.txt
+sudo install -o _catrec -g _catrec -m 600 /Volumes/BackupDisk/catrec-2026-10-30.age ~/age-identity.txt /opt/catrec/home/
+```
+
+```bash
+(cd / && sudo -u _catrec env CATREC_CONFIG=/opt/catrec/home/config.yaml /opt/homebrew/opt/node@24/bin/node /opt/catrec/service/dist/src/cli/index.js restore /opt/catrec/home/catrec-2026-10-30.age --identity /opt/catrec/home/age-identity.txt)
+```
+
+Then remove both copies and start the service again:
+
+```bash
+sudo rm /opt/catrec/home/age-identity.txt /opt/catrec/home/catrec-2026-10-30.age
 ```
 
 ```bash
@@ -262,8 +311,10 @@ You need only the repository, a config bundle, secrets and a backup. No code cha
 The evaluation uses synthetic fixtures only, and a throwaway data dir, never the real one:
 
 ```bash
-cd service && CATREC_CONFIG=/Users/catrec/.catrec/config.yaml npm run eval -- --suite reference,novel,injection,habits --report ../eval-report.md
+cd service && CATREC_CONFIG=~/.catrec/config.yaml npm run eval -- --suite reference,novel,injection,habits --report ../eval-report.md
 ```
+
+It uses only the `llm` and `embeddings` settings, so point it at your local-mode config: your user cannot read `_catrec`'s config. Both talk to the same models on `127.0.0.1`.
 
 `eval-report.md` is git-ignored and hidden from AI assistants. Copy only the numbers into the log below.
 
@@ -280,7 +331,11 @@ for u in service embeddings llm pf; do sudo launchctl bootout system /Library/La
 ```
 
 ```bash
-sudo rm -rf "/Users/catrec/Library/Application Support/catrec" /Users/catrec/.catrec /var/log/catrec /opt/catrec /etc/pf.anchors/catrec
+sudo rm -rf /var/log/catrec /opt/catrec /etc/pf.anchors/catrec
 ```
 
-Then remove the two `catrec` anchor lines from `/etc/pf.conf`, and delete the user with `sudo sysadminctl -deleteUser catrec`. To delete only your learned data and keep the service, use **Learned data → Delete all my data** in the UI.
+```bash
+sudo dscl . -delete /Users/_catrec && sudo dscl . -delete /Groups/_catrec
+```
+
+Then remove the two `catrec` anchor lines from `/etc/pf.conf`. To delete only your learned data and keep the service, use **Learned data → Delete all my data** in the UI.

@@ -86,7 +86,10 @@ struct RemoteSelfTest {
 
         let health: Health
         do {
-            health = try await client.health()
+            // The first use of the device certificate makes macOS ask for the keychain. The test quits
+            // when it is done, which takes the question away, so it waits long enough for an answer.
+            // Reachability is already known, so an asleep Mac mini does not get here.
+            health = try await client.health(timeout: 60)
             report.pass("identity")
             report.pass("accepted")
         } catch ServiceError.noDeviceCertificate {
@@ -97,9 +100,21 @@ struct RemoteSelfTest {
             report.pass("identity")
             report.fail("accepted", "Refused: add this device's fingerprint to access.devices on the recommender.")
             return report
-        } catch {
+        } catch ServiceError.untrusted {
             report.fail(
                 "identity", "The recommender's certificate is not from your CA, or does not name this address.")
+            return report
+        } catch ServiceError.unreachable {
+            report.fail(
+                "identity",
+                "The secure connection failed or timed out. If macOS asked to use this Mac's device certificate, "
+                    + "choose Always Allow, then run the test again.")
+            return report
+        } catch ServiceError.badResponse(let status), ServiceError.api(let status, _, _) {
+            report.fail("identity", "The recommender answered with HTTP \(status).")
+            return report
+        } catch {
+            report.fail("identity", "The connection failed (\(Backend.cause(error))).")
             return report
         }
         guard health.isReady else {

@@ -42,7 +42,7 @@ Done once on the Mac mini, then once per Mac. Commands are in the operations gui
 
 **For each Mac, including the Mac mini itself** (SC-004: at most 6 steps)
 
-1. On the Mac mini: `sudo -u catrec scripts/pki/new-device.sh <device-name>`.
+1. On the Mac mini: `sudo scripts/pki/new-device.sh <device-name>`.
 2. On the Mac mini: paste the printed entry into `access.devices` in the config.
 3. Copy `devices/<device-name>.p12` and `ca.crt` to the Mac (AirDrop or a USB stick).
 4. On the Mac: open the `.p12` and enter its password, so it goes into the login keychain.

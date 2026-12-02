@@ -7,9 +7,9 @@ server:
   bindAddress: 192.0.2.10 # your Mac Mini's LAN address (192.0.2.x is a documentation range)
   port: 8443
   tls:
-    certFile: /Users/catrec/.catrec/pki/server.crt
-    keyFile: /Users/catrec/.catrec/pki/server.key # secret, mode 600
-    clientCaFile: /Users/catrec/.catrec/pki/ca.crt
+    certFile: /opt/catrec/home/pki/server.crt
+    keyFile: /opt/catrec/home/pki/server.key # secret, mode 600
+    clientCaFile: /opt/catrec/home/pki/ca.crt
 
 access: # hot-reloaded allowlist; delete a line to revoke a device
   devices:
@@ -18,7 +18,7 @@ access: # hot-reloaded allowlist; delete a line to revoke a device
       user: owner
 
 storage:
-  dataDir: /Users/catrec/Library/Application Support/catrec # must be outside the repo
+  dataDir: /opt/catrec/home/data # must be outside the repo
   encryption: filevault # filevault | external-volume | sqlcipher
   sqlcipherKeyFile: null # required iff encryption = sqlcipher (secret)
 

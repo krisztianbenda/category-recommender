@@ -4,7 +4,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.catrec.service</string>
-  <key>UserName</key><string>catrec</string>
+  <key>UserName</key><string>_catrec</string>
   <key>ProgramArguments</key>
   <array>
     <string>__NODE__</string>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads the pinned GGUF model files (constitution I: the ONLY step that uses the internet).
-# Run as the admin user, never as `catrec`. It never reads the catrec data directory.
+# Run as the admin user, never as `_catrec`. It never reads the _catrec data directory.
 #
 #   scripts/fetch-models.sh [--dir /opt/catrec/models] [--only <file>] [--pin]
 #
@@ -24,8 +24,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$(id -un)" == "catrec" ]]; then
-  echo "refusing to run as the catrec service user" >&2
+if [[ "$(id -un)" == "_catrec" ]]; then
+  echo "refusing to run as the _catrec service account" >&2
   exit 1
 fi
 

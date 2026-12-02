@@ -8,7 +8,7 @@ Contracts: [http-api.md](./contracts/http-api.md), [config.md](./contracts/confi
 
 - Mac Mini (Apple Silicon, 16 GB), macOS with **FileVault on** (`fdesetup status`).
 - Node.js 24 LTS, `llama.cpp` (`llama-server`), `openssl`, `age`.
-- A dedicated non-admin macOS user `catrec` (created by `deploy/macos/setup.sh`).
+- A hidden macOS service account `_catrec` (a role account with no password or login, created by `deploy/macos/setup.sh`).
 - About 7 GB of free disk space for the models.
 
 ## 1. One-time setup (admin user)
@@ -26,7 +26,7 @@ scripts/pki/new-device.sh krisz-macbook   # client cert (.p12) + prints its fing
 ```
 
 ```bash
-deploy/macos/setup.sh              # creates user catrec, data dir, launchd units, pf egress anchor
+deploy/macos/setup.sh              # creates account _catrec, /opt/catrec/home, launchd units, pf egress anchor
 ```
 
 Copy `deploy/config.example.yaml` to the path in `CATREC_CONFIG`, fill in the LAN address and the device fingerprint, and import the `.p12` into the device's keychain.

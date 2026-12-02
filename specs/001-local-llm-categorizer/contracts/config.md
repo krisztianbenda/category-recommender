@@ -9,9 +9,9 @@ server:
   bindAddress: 192.168.1.10        # LAN address only; never 0.0.0.0 on an internet-facing host
   port: 8443
   tls:
-    certFile: /Users/catrec/.catrec/pki/server.crt
-    keyFile:  /Users/catrec/.catrec/pki/server.key     # secret
-    clientCaFile: /Users/catrec/.catrec/pki/ca.crt
+    certFile: /opt/catrec/home/pki/server.crt
+    keyFile:  /opt/catrec/home/pki/server.key     # secret
+    clientCaFile: /opt/catrec/home/pki/ca.crt
 
 access:                            # hot-reloaded allowlist (Principle III)
   devices:
@@ -23,7 +23,7 @@ access:                            # hot-reloaded allowlist (Principle III)
       user: owner
 
 storage:
-  dataDir: /Users/catrec/Library/Application Support/catrec   # must resolve outside the repo
+  dataDir: /opt/catrec/home/data   # must resolve outside the repo
   encryption: filevault            # filevault | external-volume | sqlcipher
   sqlcipherKeyFile: null           # required iff encryption = sqlcipher (secret)
 

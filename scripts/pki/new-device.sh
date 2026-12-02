@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Issues a client certificate for one device and prints its fingerprint for access.devices.
 #
-#   scripts/pki/new-device.sh <device-name> [--dir /Users/catrec/.catrec/pki] [--days 825]
+#   scripts/pki/new-device.sh <device-name> [--dir /opt/catrec/home/pki] [--days 825]
 #
 # Writes <dir>/devices/<name>.p12 (password-protected; you will be prompted) to import on the
 # device. Then add the printed entry to access.devices in the service config; it applies within
@@ -12,7 +12,7 @@ NAME="${1:-}"
 [[ -z "$NAME" || "$NAME" == -* ]] && { echo "usage: $0 <device-name> [--dir DIR] [--days N]" >&2; exit 2; }
 [[ "$NAME" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "device name: letters, digits, . _ - only" >&2; exit 2; }
 shift
-DIR="${CATREC_PKI_DIR:-/Users/catrec/.catrec/pki}"
+DIR="${CATREC_PKI_DIR:-/opt/catrec/home/pki}"
 DAYS=825
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +43,10 @@ else
   openssl pkcs12 -export ${LEGACY[@]+"${LEGACY[@]}"} -name "$NAME" -inkey "$NAME.key" -in "$NAME.crt" -certfile "$DIR/ca.crt" -out "$NAME.p12"
 fi
 rm -f "$NAME.csr" "$NAME.ext" "$NAME.key"
+# Run with sudo, the new files go to whoever owns the PKI folder (_catrec for the default).
+if [[ $EUID -eq 0 ]]; then
+  chown -R "$(stat -c '%u:%g' .. 2>/dev/null || stat -f '%u:%g' ..)" .
+fi
 
 FP="$(openssl x509 -in "$NAME.crt" -noout -fingerprint -sha256 | sed 's/^.*=//' | tr 'a-f' 'A-F')"
 echo

@@ -258,8 +258,9 @@ public final class ServiceClient: RecommenderAPI, @unchecked Sendable {
 
     private struct IdResponse: Decodable { let id: String }
 
-    public func health() async throws -> Health {
-        try decode(Health.self, try await send("GET", "/v1/health", timeout: 5))
+    /// `timeout` is short by default, so an unreachable recommender is said at once.
+    public func health(timeout: TimeInterval = 5) async throws -> Health {
+        try decode(Health.self, try await send("GET", "/v1/health", timeout: timeout))
     }
 
     public func listSets() async throws -> [CategorySetSummary] {

@@ -109,7 +109,7 @@ Health uses a 5 second timeout, as today, and the client does not wait for conne
 
 ## R12. The Mac mini's own app
 
-**Decision**: In LAN mode the service listens on the LAN address only, so the Mac mini's app is set up like the MacBook's, with its own device certificate (`new-device.sh mac-mini`) and the same URL. A connection to its own LAN address goes over the loopback interface, and the pf rules let it in because the source address is in the LAN range. The egress block applies to the `catrec` user only, not to the owner's app.
+**Decision**: In LAN mode the service listens on the LAN address only, so the Mac mini's app is set up like the MacBook's, with its own device certificate (`new-device.sh mac-mini`) and the same URL. A connection to its own LAN address goes over the loopback interface, and the pf rules let it in because the source address is in the LAN range. The egress block applies to the `_catrec` account only, not to the owner's app.
 
 **Rationale**: FR-020. Constitution III says every connection is authenticated once the service listens beyond loopback, so a second, unauthenticated loopback listener is not an option.
 
